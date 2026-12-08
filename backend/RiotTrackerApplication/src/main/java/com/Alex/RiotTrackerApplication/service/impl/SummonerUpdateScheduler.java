@@ -7,6 +7,7 @@ import com.Alex.RiotTrackerApplication.service.RiotApiService;
 import com.Alex.RiotTrackerApplication.service.SummonerService;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
@@ -19,6 +20,7 @@ import java.util.logging.Logger;
 
 @Service
 @RequiredArgsConstructor
+@ConditionalOnProperty(name = "collection.enabled", havingValue = "false", matchIfMissing = true)
 public class SummonerUpdateScheduler {
 
     private final SummonerService summonerService;
