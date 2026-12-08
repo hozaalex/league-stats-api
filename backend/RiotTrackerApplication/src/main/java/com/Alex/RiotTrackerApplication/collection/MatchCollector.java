@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.logging.Logger;
@@ -28,23 +29,23 @@ public class MatchCollector {
     private final CollectedMatchRepository matches;
     private final CollectedPlayerMatchRepository links;
     private final String regional;
-    private final int matchesPerPlayer;
-    private final int rankedQueueId;
+    private final int windowWeeks;
+    private final int maxMatchesPerPlayer;
 
     public MatchCollector(RiotApiClient client,
                           CollectedPlayerRepository players,
                           CollectedMatchRepository matches,
                           CollectedPlayerMatchRepository links,
                           @Value("${collection.regional:europe}") String regional,
-                          @Value("${collection.matches-per-player:100}") int matchesPerPlayer,
-                          @Value("${collection.queue-id:420}") int rankedQueueId) {
+                          @Value("${collection.window-weeks:12}") int windowWeeks,
+                          @Value("${collection.max-matches-per-player:400}") int maxMatchesPerPlayer) {
         this.client = client;
         this.players = players;
         this.matches = matches;
         this.links = links;
         this.regional = regional;
-        this.matchesPerPlayer = matchesPerPlayer;
-        this.rankedQueueId = rankedQueueId;
+        this.windowWeeks = windowWeeks;
+        this.maxMatchesPerPlayer = maxMatchesPerPlayer;
     }
 
     public void collectAll() {
@@ -62,11 +63,14 @@ public class MatchCollector {
     }
 
     void collect(CollectedPlayer player) {
+        long since = Instant.now().minus(Duration.ofDays(7L * windowWeeks)).getEpochSecond();
         int start = 0;
-        while (start < matchesPerPlayer) {
-            int count = Math.min(PAGE_SIZE, matchesPerPlayer - start);
+        int found = 0;
+        boolean truncated = false;
+        while (true) {
+            int count = Math.min(PAGE_SIZE, maxMatchesPerPlayer - start);
             List<String> ids = client.getOrEmpty(regional,
-                    "/lol/match/v5/matches/by-puuid/" + player.getPuuid() + "/ids?queue=" + rankedQueueId
+                    "/lol/match/v5/matches/by-puuid/" + player.getPuuid() + "/ids?startTime=" + since
                             + "&start=" + start + "&count=" + count, STRINGS).block();
             if (ids == null || ids.isEmpty()) {
                 break;
@@ -74,11 +78,18 @@ public class MatchCollector {
             for (String matchId : ids) {
                 store(player.getPuuid(), matchId);
             }
+            found += ids.size();
+            start += count;
             if (ids.size() < count) {
                 break;
             }
-            start += count;
+            if (start >= maxMatchesPerPlayer) {
+                truncated = true;
+                break;
+            }
         }
+        player.setMatchCount(found);
+        player.setTruncated(truncated);
         player.setCompletedAt(Instant.now());
         players.save(player);
     }

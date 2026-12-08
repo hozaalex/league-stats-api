@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -59,7 +60,7 @@ class MatchCollectorTest {
                 return link;
             });
             RiotApiClient client = new RiotApiClient(WebClient.builder(), new RiotRateLimiter(), "key", server.hostTemplate(), 3);
-            MatchCollector collector = new MatchCollector(client, players, matches, links, "europe", 100, 420);
+            MatchCollector collector = new MatchCollector(client, players, matches, links, "europe", 12, 400);
             CollectedPlayer first = CollectedPlayer.builder().puuid("p1").pseudonymId("a").build();
             CollectedPlayer second = CollectedPlayer.builder().puuid("p2").pseudonymId("b").build();
             when(players.findByCompletedAtIsNull()).thenReturn(List.of(first, second));
@@ -70,9 +71,38 @@ class MatchCollectorTest {
             assertEquals(4, storedLinks.size());
             assertNotNull(first.getCompletedAt());
             assertNotNull(second.getCompletedAt());
+            assertEquals(2, first.getMatchCount());
+            assertFalse(first.isTruncated());
             long detailCalls = server.requests().stream().filter(r -> r.contains("/matches/EUN1_")).count();
             assertEquals(2, detailCalls);
-            assertTrue(server.requests().stream().anyMatch(r -> r.contains("count=100")));
+            assertTrue(server.requests().stream().anyMatch(r -> r.contains("count=100") && r.contains("startTime=")));
+        }
+    }
+
+    @Test
+    void marksPlayerAsTruncatedWhenCapIsReached() throws Exception {
+        try (MockRiotServer server = new MockRiotServer(path -> {
+            if (path.contains("/ids")) {
+                int start = Integer.parseInt(path.replaceAll(".*[?&]start=(\\d+).*", "$1"));
+                List<String> ids = new java.util.ArrayList<>();
+                for (int i = 0; i < 100; i++) {
+                    ids.add("\"EUN1_" + (start + i) + "\"");
+                }
+                return MockRiotServer.Reply.ok("[" + String.join(",", ids) + "]");
+            }
+            return MockRiotServer.Reply.ok(matchJson(1000));
+        })) {
+            CollectedPlayerRepository players = mock(CollectedPlayerRepository.class);
+            CollectedMatchRepository matches = mock(CollectedMatchRepository.class);
+            CollectedPlayerMatchRepository links = mock(CollectedPlayerMatchRepository.class);
+            RiotApiClient client = new RiotApiClient(WebClient.builder(), new RiotRateLimiter(), "key", server.hostTemplate(), 3);
+            MatchCollector collector = new MatchCollector(client, players, matches, links, "europe", 12, 200);
+            CollectedPlayer player = CollectedPlayer.builder().puuid("p1").pseudonymId("a").build();
+
+            collector.collect(player);
+
+            assertEquals(200, player.getMatchCount());
+            assertTrue(player.isTruncated());
         }
     }
 }

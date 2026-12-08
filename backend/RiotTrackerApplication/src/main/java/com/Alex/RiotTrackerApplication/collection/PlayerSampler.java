@@ -42,7 +42,6 @@ public class PlayerSampler {
     private final String regional;
     private final int perTier;
     private final int activityDays;
-    private final int rankedQueueId;
     private final String seedsFile;
     private final Random random;
 
@@ -54,7 +53,6 @@ public class PlayerSampler {
                          @Value("${collection.regional:europe}") String regional,
                          @Value("${collection.players-per-tier:30}") int perTier,
                          @Value("${collection.activity-days:30}") int activityDays,
-                         @Value("${collection.queue-id:420}") int rankedQueueId,
                          @Value("${collection.seeds-file:}") String seedsFile,
                          @Value("${collection.random-seed:0}") long randomSeed) {
         this.client = client;
@@ -65,7 +63,6 @@ public class PlayerSampler {
         this.regional = regional;
         this.perTier = perTier;
         this.activityDays = activityDays;
-        this.rankedQueueId = rankedQueueId;
         this.seedsFile = seedsFile;
         this.random = randomSeed == 0 ? new Random() : new Random(randomSeed);
     }
@@ -119,15 +116,17 @@ public class PlayerSampler {
         JsonNode entries = client.getOrEmpty(platform, "/lol/league/v4/entries/by-puuid/" + puuid, JSON).block();
         String stratum = "UNRANKED";
         String division = null;
+        Integer rankedGames = null;
         if (entries != null) {
             for (JsonNode entry : entries) {
                 if (QUEUE_NAME.equals(entry.path("queueType").asText())) {
                     stratum = entry.path("tier").asText("UNRANKED");
                     division = entry.path("rank").asText(null);
+                    rankedGames = entry.path("wins").asInt() + entry.path("losses").asInt();
                 }
             }
         }
-        save(puuid, stratum, division, true, nameClassifier.isNormal(gameName));
+        save(puuid, stratum, division, true, nameClassifier.isNormal(gameName), rankedGames);
     }
 
     private void sampleApex(String tier, int missing) {
@@ -179,7 +178,7 @@ public class PlayerSampler {
             if (players.existsById(puuid) || !hasRecentMatch(puuid, since)) {
                 continue;
             }
-            save(puuid, tier, division, false, resolveNameNormal(puuid));
+            save(puuid, tier, division, false, resolveNameNormal(puuid), gamesOf(entry));
             added++;
         }
         return added;
@@ -187,8 +186,7 @@ public class PlayerSampler {
 
     private boolean hasRecentMatch(String puuid, long sinceEpochSeconds) {
         List<String> ids = client.getOrEmpty(regional,
-                "/lol/match/v5/matches/by-puuid/" + puuid + "/ids?queue=" + rankedQueueId
-                        + "&start=0&count=1&startTime=" + sinceEpochSeconds, STRINGS).block();
+                "/lol/match/v5/matches/by-puuid/" + puuid + "/ids?start=0&count=1&startTime=" + sinceEpochSeconds, STRINGS).block();
         return ids != null && !ids.isEmpty();
     }
 
@@ -197,7 +195,14 @@ public class PlayerSampler {
         return account != null && nameClassifier.isNormal(account.path("gameName").asText(null));
     }
 
-    private void save(String puuid, String stratum, String division, boolean seed, boolean nameNormal) {
+    private Integer gamesOf(JsonNode entry) {
+        if (!entry.has("wins") || !entry.has("losses")) {
+            return null;
+        }
+        return entry.get("wins").asInt() + entry.get("losses").asInt();
+    }
+
+    private void save(String puuid, String stratum, String division, boolean seed, boolean nameNormal, Integer rankedGames) {
         players.save(CollectedPlayer.builder()
                 .puuid(puuid)
                 .pseudonymId(pseudonymizer.pseudonymOf(puuid))
@@ -206,6 +211,7 @@ public class PlayerSampler {
                 .division(division)
                 .seed(seed)
                 .nameNormal(nameNormal)
+                .rankedGames(rankedGames)
                 .selectedAt(Instant.now())
                 .build());
     }

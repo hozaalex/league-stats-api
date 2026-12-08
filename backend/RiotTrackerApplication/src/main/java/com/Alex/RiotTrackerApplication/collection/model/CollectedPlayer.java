@@ -35,6 +35,12 @@ public class CollectedPlayer {
 
     private boolean nameNormal;
 
+    private Integer rankedGames;
+
+    private Integer matchCount;
+
+    private boolean truncated;
+
     private Instant selectedAt;
 
     private Instant completedAt;

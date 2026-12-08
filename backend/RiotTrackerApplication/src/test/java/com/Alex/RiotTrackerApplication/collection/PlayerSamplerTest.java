@@ -74,7 +74,7 @@ class PlayerSamplerTest {
             });
             RiotApiClient client = new RiotApiClient(WebClient.builder(), new RiotRateLimiter(), "key", server.hostTemplate(), 3);
             PlayerSampler sampler = new PlayerSampler(client, repository, new Pseudonymizer("salt"), new NameClassifier(),
-                    "eun1", "europe", 6, 30, 420, "", 42);
+                    "eun1", "europe", 6, 30, "", 42);
 
             sampler.sampleAll();
 
